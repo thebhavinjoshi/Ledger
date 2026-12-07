@@ -47,8 +47,18 @@ export function loadCache(spreadsheetId: string): LedgerData | null {
   try {
     const raw = localStorage.getItem(CACHE_PREFIX + spreadsheetId);
     if (!raw) return null;
-    const d = JSON.parse(raw) as LedgerData;
-    return Array.isArray(d.transactions) && Array.isArray(d.budgets) && Array.isArray(d.goals) ? d : null;
+    const d = JSON.parse(raw) as Partial<LedgerData>;
+    if (!Array.isArray(d.transactions) || !Array.isArray(d.budgets) || !Array.isArray(d.goals)) return null;
+    // Caches written before friends and splits existed simply lack those lists.
+    return {
+      transactions: d.transactions,
+      budgets: d.budgets,
+      goals: d.goals,
+      friends: Array.isArray(d.friends) ? d.friends : [],
+      splits: Array.isArray(d.splits) ? d.splits : [],
+      settlements: Array.isArray(d.settlements) ? d.settlements : [],
+      loans: Array.isArray(d.loans) ? d.loans : [],
+    };
   } catch {
     return null;
   }

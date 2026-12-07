@@ -35,12 +35,58 @@ export interface Goal {
   deadline: string;
 }
 
+/** A person you pay for. Names are kept as a saved list for quick picking. */
+export interface Friend {
+  id: string;
+  name: string;
+}
+
+/** A friend's share of an expense you paid. How much of it is repaid is computed, not stored. */
+export interface Split {
+  id: string;
+  transactionId: string;
+  friend: string;
+  amount: number;
+  /** Date of the expense, YYYY-MM-DD. Repayments clear the oldest shares first. */
+  date: string;
+}
+
+export interface SplitInput {
+  friend: string;
+  amount: number;
+}
+
+/** Money a friend paid back into one of your accounts. Not income. */
+export interface Settlement {
+  id: string;
+  friend: string;
+  amount: number;
+  /** Account it landed in (UPI, Cash, Card, Netbanking, Bank or Other). */
+  account: string;
+  date: string;
+}
+
+/** Money you lent to a friend. It left one of your accounts but is not spending. */
+export interface Loan {
+  id: string;
+  friend: string;
+  amount: number;
+  /** Account the money left (UPI, Cash, Card, Netbanking, Bank or Other). */
+  account: string;
+  date: string;
+  note: string;
+}
+
 export interface LedgerData {
   transactions: Transaction[];
   budgets: Budget[];
   goals: Goal[];
+  friends: Friend[];
+  splits: Split[];
+  settlements: Settlement[];
+  loans: Loan[];
 }
 
 export type ThemeMode = "dark" | "light" | "system";
 
-export type PageId = "dashboard" | "transactions" | "budgets" | "analytics" | "goals" | "settings";
+export type PageId = "dashboard" | "transactions" | "friends" | "budgets" | "analytics" | "goals" | "settings";

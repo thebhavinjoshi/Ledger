@@ -19,7 +19,7 @@ export interface Platform {
   /** Loopback OAuth: reserve a port, then open the browser and wait for the code. */
   oauth: {
     begin(): Promise<number>;
-    wait(authUrl: string, state: string): Promise<string>;
+    wait(authUrl: string, state: string, openBrowser: boolean): Promise<string>;
   };
   openUrl(url: string): Promise<void>;
   /** `null` follows the operating system. */

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ArrowRight, TrendingDown, TrendingUp, Wallet, Plus, Percent, Inbox } from "lucide-react";
+import { ArrowRight, TrendingDown, TrendingUp, Wallet, Plus, Percent, Inbox, HandCoins } from "lucide-react";
 import { Card, EmptyState, PageHeader, ProgressBar, Button } from "../components/ui";
 import { LineChart } from "../components/charts";
 import { TransactionRow } from "../components/TransactionRow";
@@ -10,6 +10,7 @@ import { cx } from "../lib/cx";
 import { currentMonth } from "../lib/dates";
 import { monthLabel, percent } from "../lib/format";
 import { applyFilters, emptyFilters } from "../lib/calc";
+import { isOwing } from "../lib/splits";
 import { useLedger } from "../state/ledger";
 import { useMoney } from "../state/prefs";
 
@@ -22,23 +23,26 @@ function savingsNote(income: number, rate: number): string {
 }
 
 export default function Dashboard({ onAdd, onOpen, onNavigate }: PageProps) {
-  const { data } = useLedger();
+  const { data, summaries } = useLedger();
   const { money, compact } = useMoney();
   const month = currentMonth();
 
   const summary = useMemo(() => summarize(data.transactions, month), [data.transactions, month]);
-  const balance = useMemo(() => totalBalance(data.transactions), [data.transactions]);
+  const balance = useMemo(() => totalBalance(data.transactions, data.settlements, data.loans), [data.transactions, data.settlements, data.loans]);
   const flow = useMemo(() => cashflow(data.transactions, month, 6), [data.transactions, month]);
   const budgets = useMemo(() => budgetUsage(data.budgets, data.transactions, month).slice(0, 4), [data.budgets, data.transactions, month]);
   const recent = useMemo(() => applyFilters(data.transactions, emptyFilters).slice(0, 6), [data.transactions]);
   const accounts = useMemo(
     () =>
-      Object.entries(accountBalances(data.transactions))
+      Object.entries(accountBalances(data.transactions, data.settlements, data.loans))
         .filter(([name, v]) => Math.abs(v) > 0.004 || name !== UNASSIGNED)
         .filter(([, v]) => Math.abs(v) > 0.004)
         .sort((a, b) => b[1] - a[1]),
-    [data.transactions],
+    [data.transactions, data.settlements, data.loans],
   );
+  const owing = useMemo(() => summaries.filter(isOwing).sort((a, b) => b.balance - a.balance), [summaries]);
+  const owedTotal = owing.reduce((sum, f) => sum + f.balance, 0);
+  const hasDebts = summaries.some((f) => f.total > 0);
 
   return (
     <div className="page">
@@ -118,7 +122,11 @@ export default function Dashboard({ onAdd, onOpen, onNavigate }: PageProps) {
                       {money(b.spent)} / {money(b.limit)}
                     </span>
                   </div>
-                  <ProgressBar pct={b.pct} color={b.pct > 100 ? "var(--danger)" : b.pct >= 80 ? "var(--warn)" : categoryColor(b.category)} label={`${b.category} budget used`} />
+                  <ProgressBar
+                    pct={b.pct}
+                    color={b.pct > 100 ? "var(--danger)" : b.pct >= 80 ? "var(--warn)" : categoryColor(b.category)}
+                    label={`${b.category} budget used`}
+                  />
                 </li>
               ))}
             </ul>
@@ -146,27 +154,74 @@ export default function Dashboard({ onAdd, onOpen, onNavigate }: PageProps) {
           )}
         </Card>
 
-        <Card title="Accounts">
-          {accounts.length === 0 ? (
-            <EmptyState title="No account activity" text="Balances by payment method appear here." />
-          ) : (
-            <ul className="acct-list">
-              {accounts.map(([name, value]) => (
-                <li key={name} className="acct-row">
-                  <span>{name}</span>
-                  <span className={cx("mono", value < 0 && "neg")}>{money(value)}</span>
-                </li>
-              ))}
-            </ul>
+        <div className="stack">
+          <Card title="Accounts">
+            {accounts.length === 0 ? (
+              <EmptyState title="No account activity" text="Balances by payment method appear here." />
+            ) : (
+              <ul className="acct-list">
+                {accounts.map(([name, value]) => (
+                  <li key={name} className="acct-row">
+                    <span>{name}</span>
+                    <span className={cx("mono", value < 0 && "neg")}>{money(value)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="card-note">Net of income, spending, transfers, loans and money friends paid back.</p>
+          </Card>
+
+          {hasDebts && (
+            <Card
+              title="Owed to you"
+              action={
+                <button type="button" className="link-btn" onClick={() => onNavigate("friends")}>
+                  View all <ArrowRight size={14} />
+                </button>
+              }
+            >
+              {owing.length === 0 ? (
+                <div className="owed-clear">
+                  <span className="stat-icon good">
+                    <HandCoins size={16} />
+                  </span>
+                  <span>Everyone’s settled up.</span>
+                </div>
+              ) : (
+                <>
+                  <p className="owed-total mono">{money(owedTotal)}</p>
+                  <ul className="acct-list">
+                    {owing.slice(0, 4).map((f) => (
+                      <li key={f.key} className="acct-row">
+                        <span className="owed-name">{f.name}</span>
+                        <span className="mono">{money(f.balance)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {owing.length > 4 && <p className="card-note">and {owing.length - 4} more</p>}
+                </>
+              )}
+            </Card>
           )}
-          <p className="card-note">Net of income, spending and transfers per payment method.</p>
-        </Card>
+        </div>
       </div>
     </div>
   );
 }
 
-function Stat({ label, value, sub, icon, tone }: { label: string; value: string; sub?: string; icon: React.ReactNode; tone: "info" | "good" | "bad" | "warn" }) {
+function Stat({
+  label,
+  value,
+  sub,
+  icon,
+  tone,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  icon: React.ReactNode;
+  tone: "info" | "good" | "bad" | "warn";
+}) {
   return (
     <div className="card stat">
       <div className="stat-top">

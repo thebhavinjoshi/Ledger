@@ -5,20 +5,20 @@ import { authConfigured, signIn } from "../lib/auth";
 import { errorMessage } from "../lib/errors";
 
 export default function Connect({ onDone, notice }: { onDone(): void; notice?: string }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"browser" | "copy" | null>(null);
   const [error, setError] = useState(notice ?? "");
   const configured = authConfigured();
 
-  const go = async () => {
-    setBusy(true);
+  const go = async (copyLink: boolean) => {
+    setBusy(copyLink ? "copy" : "browser");
     setError("");
     try {
-      await signIn();
+      await signIn({ copyLink });
       onDone();
     } catch (e) {
       setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -46,10 +46,15 @@ export default function Connect({ onDone, notice }: { onDone(): void; notice?: s
           </p>
         )}
 
-        <Button variant="primary" className="btn-block" loading={busy} disabled={!configured} onClick={() => void go()}>
-          {busy ? "Finish signing in in your browser…" : "Continue with Google"}
+        <Button variant="primary" className="btn-block" loading={busy === "browser"} disabled={!configured || busy !== null} onClick={() => void go(false)}>
+          {busy === "browser" ? "Finish signing in in your browser…" : "Continue with Google"}
         </Button>
-        <p className="screen-fine">Your browser opens for sign-in. Ledger only asks for access to Google Sheets.</p>
+        <Button className="btn-block" loading={busy === "copy"} disabled={!configured || busy !== null} onClick={() => void go(true)}>
+          {busy === "copy" ? "Link copied. Paste it into your browser…" : "Copy sign-in link instead"}
+        </Button>
+        <p className="screen-fine">
+          “Continue” opens your system’s default browser. To use a different browser or profile, copy the link and paste it there. Ledger only asks for access to Google Sheets.
+        </p>
       </div>
     </div>
   );

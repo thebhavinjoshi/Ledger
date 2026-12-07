@@ -11,9 +11,10 @@ import {
   Settings as SettingsIcon,
   Sun,
   Target,
+  Users,
 } from "lucide-react";
 import { cx } from "../lib/cx";
-import type { PageId, ThemeMode, Transaction } from "../lib/types";
+import type { Loan, PageId, ThemeMode, Transaction } from "../lib/types";
 import Dashboard from "../pages/Dashboard";
 import { useLedger } from "../state/ledger";
 import { usePrefs } from "../state/prefs";
@@ -22,6 +23,7 @@ import { TransactionModal } from "./TransactionModal";
 import { Button, EmptyState, Segmented, Skeleton } from "./ui";
 
 const Transactions = lazy(() => import("../pages/Transactions"));
+const Friends = lazy(() => import("../pages/Friends"));
 const Budgets = lazy(() => import("../pages/Budgets"));
 const Analytics = lazy(() => import("../pages/Analytics"));
 const Goals = lazy(() => import("../pages/Goals"));
@@ -30,6 +32,7 @@ const Settings = lazy(() => import("../pages/Settings"));
 const NAV: { id: PageId; label: string; icon: ComponentType<{ size?: number }> }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "transactions", label: "Transactions", icon: ArrowLeftRight },
+  { id: "friends", label: "Friends", icon: Users },
   { id: "budgets", label: "Budgets", icon: PiggyBank },
   { id: "analytics", label: "Analytics", icon: ChartPie },
   { id: "goals", label: "Goals", icon: Target },
@@ -38,6 +41,7 @@ const NAV: { id: PageId; label: string; icon: ComponentType<{ size?: number }> }
 export interface PageProps {
   onAdd(): void;
   onOpen(t: Transaction): void;
+  onOpenLoan(l: Loan): void;
   onNavigate(p: PageId): void;
 }
 
@@ -46,7 +50,11 @@ export function Shell() {
   const { prefs, update } = usePrefs();
   const session = useSession();
   const [page, setPage] = useState<PageId>("dashboard");
-  const [modal, setModal] = useState<{ open: boolean; editing: Transaction | null }>({ open: false, editing: null });
+  const [modal, setModal] = useState<{ open: boolean; editing: Transaction | null; loan: Loan | null }>({
+    open: false,
+    editing: null,
+    loan: null,
+  });
   const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -58,7 +66,7 @@ export function Shell() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
         e.preventDefault();
-        setModal((m) => (m.open ? m : { open: true, editing: null }));
+        setModal((m) => (m.open ? m : { open: true, editing: null, loan: null }));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -66,8 +74,9 @@ export function Shell() {
   }, []);
 
   const pageProps: PageProps = {
-    onAdd: () => setModal({ open: true, editing: null }),
-    onOpen: (t) => setModal({ open: true, editing: t }),
+    onAdd: () => setModal({ open: true, editing: null, loan: null }),
+    onOpen: (t) => setModal({ open: true, editing: t, loan: null }),
+    onOpenLoan: (l) => setModal({ open: true, editing: null, loan: l }),
     onNavigate: setPage,
   };
 
@@ -167,6 +176,8 @@ export function Shell() {
             <Dashboard {...pageProps} />
           ) : page === "transactions" ? (
             <Transactions {...pageProps} />
+          ) : page === "friends" ? (
+            <Friends {...pageProps} />
           ) : page === "budgets" ? (
             <Budgets />
           ) : page === "analytics" ? (
@@ -179,7 +190,13 @@ export function Shell() {
         </Suspense>
       </main>
 
-      {modal.open && <TransactionModal editing={modal.editing} onClose={() => setModal({ open: false, editing: null })} />}
+      {modal.open && (
+        <TransactionModal
+          editing={modal.editing}
+          editingLoan={modal.loan}
+          onClose={() => setModal({ open: false, editing: null, loan: null })}
+        />
+      )}
     </div>
   );
 }

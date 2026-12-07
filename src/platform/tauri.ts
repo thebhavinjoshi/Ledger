@@ -25,7 +25,7 @@ export const tauriPlatform: Platform = {
   },
   oauth: {
     begin: () => call("oauth_begin"),
-    wait: (authUrl, state) => call("oauth_wait", { authUrl, expectedState: state }),
+    wait: (authUrl, state, openBrowser) => call("oauth_wait", { authUrl, expectedState: state, openBrowser }),
   },
   openUrl: (url) => call("open_url", { url }),
   setWindowTheme: (theme) => getCurrentWindow().setTheme(theme),

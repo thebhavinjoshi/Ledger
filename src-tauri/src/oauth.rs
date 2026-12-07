@@ -107,8 +107,14 @@ pub async fn begin(state: &OAuthState) -> Result<u16, String> {
     Ok(port)
 }
 
-/// Opens `auth_url` in the system browser and waits for the redirect.
-pub async fn wait(state: &OAuthState, auth_url: &str, expected_state: &str) -> Result<String, String> {
+/// Waits for the redirect. Opens `auth_url` in the system default browser unless
+/// `open_browser` is false (the user pastes the link into a browser of their choice).
+pub async fn wait(
+    state: &OAuthState,
+    auth_url: &str,
+    expected_state: &str,
+    open_browser: bool,
+) -> Result<String, String> {
     if !auth_url.starts_with(AUTH_URL_PREFIX) {
         return Err("Refusing to open an unexpected sign-in address.".into());
     }
@@ -118,7 +124,9 @@ pub async fn wait(state: &OAuthState, auth_url: &str, expected_state: &str) -> R
         .map_err(|e| e.to_string())?
         .take()
         .ok_or_else(|| "No sign-in is in progress.".to_string())?;
-    open::that(auth_url).map_err(|e| format!("Could not open the browser: {e}"))?;
+    if open_browser {
+        open::that(auth_url).map_err(|e| format!("Could not open the browser: {e}"))?;
+    }
     match timeout(SIGN_IN_TIMEOUT, accept_code(&listener, expected_state)).await {
         Ok(result) => result,
         Err(_) => Err("Sign-in timed out. Please try again.".into()),

@@ -55,8 +55,9 @@ async fn oauth_wait(
     state: State<'_, oauth::OAuthState>,
     auth_url: String,
     expected_state: String,
+    open_browser: Option<bool>,
 ) -> Result<String, String> {
-    oauth::wait(&state, &auth_url, &expected_state).await
+    oauth::wait(&state, &auth_url, &expected_state, open_browser.unwrap_or(true)).await
 }
 
 // ---- Secrets and misc -------------------------------------------------------

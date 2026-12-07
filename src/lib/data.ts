@@ -1,4 +1,4 @@
-import type { Budget, Goal, LedgerData, Transaction } from "./types";
+import type { Budget, Friend, Goal, LedgerData, Loan, Settlement, Split, Transaction } from "./types";
 
 /**
  * Everything the UI needs from a backend. The Google Sheets implementation
@@ -16,6 +16,15 @@ export interface DataSource {
   addGoal(g: Goal): Promise<void>;
   updateGoal(g: Goal): Promise<void>;
   deleteGoal(id: string): Promise<void>;
+  addFriend(f: Friend): Promise<void>;
+  deleteFriend(id: string): Promise<void>;
+  addSplits(splits: Split[]): Promise<void>;
+  deleteSplits(ids: string[]): Promise<void>;
+  addSettlement(s: Settlement): Promise<void>;
+  deleteSettlement(id: string): Promise<void>;
+  addLoan(l: Loan): Promise<void>;
+  updateLoan(l: Loan): Promise<void>;
+  deleteLoan(id: string): Promise<void>;
 }
 
 export const newId = (): string => crypto.randomUUID().replace(/-/g, "").slice(0, 12);

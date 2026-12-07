@@ -1,6 +1,6 @@
 import { METHODS } from "./constants";
 import { monthKey, monthRange } from "./dates";
-import type { Budget, Transaction, TxType } from "./types";
+import type { Budget, Loan, Settlement, Transaction, TxType } from "./types";
 
 /* ---------------------------------------------------------------- accounts */
 
@@ -38,8 +38,15 @@ export function buildMethod(choice: string, otherText: string): string {
   return t ? `Other: ${t}` : "Other";
 }
 
-/** Net movement per account. Transfers move money between accounts only. */
-export function accountBalances(txs: Transaction[]): Record<string, number> {
+/**
+ * Net movement per account. Transfers move money between accounts only, and money friends
+ * paid back lands in the account they paid into.
+ */
+export function accountBalances(
+  txs: Transaction[],
+  settlements: Settlement[] = [],
+  loans: Loan[] = [],
+): Record<string, number> {
   const out: Record<string, number> = {};
   const add = (account: string, delta: number) => {
     out[account] = (out[account] ?? 0) + delta;
@@ -52,18 +59,26 @@ export function accountBalances(txs: Transaction[]): Record<string, number> {
       add(accountOf(t.to), t.amount);
     }
   }
+  for (const s of settlements) add(accountOf(s.account), s.amount);
+  for (const l of loans) add(accountOf(l.account), -l.amount);
   return out;
 }
 
 /* ------------------------------------------------------------------ totals */
 
-/** Transfers are excluded: moving your own money changes neither income nor spending. */
-export function totalBalance(txs: Transaction[]): number {
+/**
+ * Transfers are excluded: moving your own money changes neither income nor spending. Money
+ * friends paid back counts towards the balance (it really arrived) but is not income, and
+ * money you lent has left your accounts but is not spending.
+ */
+export function totalBalance(txs: Transaction[], settlements: Settlement[] = [], loans: Loan[] = []): number {
   let total = 0;
   for (const t of txs) {
     if (t.type === "income") total += t.amount;
     else if (t.type === "expense") total -= t.amount;
   }
+  for (const s of settlements) total += s.amount;
+  for (const l of loans) total -= l.amount;
   return total;
 }
 

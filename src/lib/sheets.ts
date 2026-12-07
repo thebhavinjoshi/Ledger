@@ -2,15 +2,38 @@ import { newId, type DataSource } from "./data";
 import { DEFAULT_GOAL_COLOR } from "./constants";
 import { normalizeDate } from "./dates";
 import { SheetsError } from "./errors";
-import type { Budget, Goal, LedgerData, Transaction } from "./types";
+import type { Budget, Friend, Goal, LedgerData, Loan, Settlement, Split, Transaction } from "./types";
 
 /** Returns a valid access token; `forceRefresh` is set after a 401. */
 export type TokenProvider = (forceRefresh?: boolean) => Promise<string>;
 
-export const TABS = { tx: "Transactions", budget: "Budget", goals: "Goals" } as const;
+export const TABS = {
+  tx: "Transactions",
+  budget: "Budget",
+  goals: "Goals",
+  friends: "Friends",
+  splits: "Splits",
+  settlements: "Settlements",
+  loans: "Loans",
+} as const;
 export const TX_HEADERS = ["id", "type", "amount", "category", "note", "description", "date", "method", "from", "to"];
 export const BUDGET_HEADERS = ["category", "limit"];
 export const GOAL_HEADERS = ["id", "name", "target", "saved", "color", "deadline"];
+export const FRIEND_HEADERS = ["id", "name"];
+export const SPLIT_HEADERS = ["id", "transaction_id", "friend", "amount", "date"];
+export const SETTLEMENT_HEADERS = ["id", "friend", "amount", "account", "date"];
+export const LOAN_HEADERS = ["id", "friend", "amount", "account", "date", "note"];
+
+/** Every tab with its header row, in sheet order. */
+const SCHEMA: { tab: string; headers: string[] }[] = [
+  { tab: TABS.tx, headers: TX_HEADERS },
+  { tab: TABS.budget, headers: BUDGET_HEADERS },
+  { tab: TABS.goals, headers: GOAL_HEADERS },
+  { tab: TABS.friends, headers: FRIEND_HEADERS },
+  { tab: TABS.splits, headers: SPLIT_HEADERS },
+  { tab: TABS.settlements, headers: SETTLEMENT_HEADERS },
+  { tab: TABS.loans, headers: LOAN_HEADERS },
+];
 
 const BASE = "https://sheets.googleapis.com/v4/spreadsheets";
 const COLS = "ABCDEFGHIJ";
@@ -84,6 +107,48 @@ export function rowToGoal(row: unknown[]): Goal | null {
 }
 
 export const goalToRow = (g: Goal): (string | number)[] => [g.id, g.name, g.target, g.saved, g.color, g.deadline];
+
+export function rowToFriend(row: unknown[]): Friend | null {
+  const name = str(row[1]);
+  return name ? { id: str(row[0]), name } : null;
+}
+
+export const friendToRow = (f: Friend): (string | number)[] => [f.id, f.name];
+
+export function rowToSplit(row: unknown[]): Split | null {
+  const friend = str(row[2]);
+  const amount = num(row[3]);
+  if (!friend || amount === null || amount <= 0) return null;
+  return {
+    id: str(row[0]),
+    transactionId: str(row[1]),
+    friend,
+    amount,
+    date: normalizeDate(row[4]),
+  };
+}
+
+export const splitToRow = (s: Split): (string | number)[] => [s.id, s.transactionId, s.friend, s.amount, s.date];
+
+export function rowToSettlement(row: unknown[]): Settlement | null {
+  const friend = str(row[1]);
+  const amount = num(row[2]);
+  const date = normalizeDate(row[4]);
+  if (!friend || amount === null || amount <= 0 || !date) return null;
+  return { id: str(row[0]), friend, amount, account: str(row[3]), date };
+}
+
+export const settlementToRow = (s: Settlement): (string | number)[] => [s.id, s.friend, s.amount, s.account, s.date];
+
+export function rowToLoan(row: unknown[]): Loan | null {
+  const friend = str(row[1]);
+  const amount = num(row[2]);
+  const date = normalizeDate(row[4]);
+  if (!friend || amount === null || amount <= 0 || !date) return null;
+  return { id: str(row[0]), friend, amount, account: str(row[3]), date, note: str(row[5]) };
+}
+
+export const loanToRow = (l: Loan): (string | number)[] => [l.id, l.friend, l.amount, l.account, l.date, l.note];
 
 /** Accepts a full spreadsheet URL or a bare ID. */
 export function parseSpreadsheetId(input: string): string | null {
@@ -175,7 +240,7 @@ export async function getSpreadsheetInfo(getToken: TokenProvider, id: string): P
   };
 }
 
-/** Creates a new spreadsheet containing the three Ledger tabs. */
+/** Creates a new spreadsheet containing all the Ledger tabs. */
 export async function createSpreadsheet(getToken: TokenProvider, title = "Ledger"): Promise<SpreadsheetInfo> {
   const r = await request<{ spreadsheetId: string; spreadsheetUrl?: string }>(getToken, "", {
     idempotent: false,
@@ -230,18 +295,15 @@ export function createSheetsSource(spreadsheetId: string, getToken: TokenProvide
     sheetIds = ids;
 
     const headers = await call<ValueRanges>(
-      `/values:batchGet?ranges=${enc(`${TABS.tx}!A1:J1`)}&ranges=${enc(`${TABS.budget}!A1:B1`)}&ranges=${enc(`${TABS.goals}!A1:F1`)}`,
+      `/values:batchGet?${SCHEMA.map(({ tab, headers: h }) => `ranges=${enc(`${tab}!A1:${COLS[h.length - 1]}1`)}`).join("&")}`,
     );
-    const [tx, budget, goals] = (headers.valueRanges ?? []).map((v) => v.values?.[0]?.length ?? 0);
+    const have = (headers.valueRanges ?? []).map((v) => v.values?.[0]?.length ?? 0);
     const data: { range: string; values: string[][] }[] = [];
-    const fill = (tab: string, have: number, wanted: string[]) => {
-      if (have >= wanted.length) return;
-      const last = COLS[wanted.length - 1];
-      data.push({ range: `${tab}!${COLS[have]}1:${last}1`, values: [wanted.slice(have)] });
-    };
-    fill(TABS.tx, tx ?? 0, TX_HEADERS);
-    fill(TABS.budget, budget ?? 0, BUDGET_HEADERS);
-    fill(TABS.goals, goals ?? 0, GOAL_HEADERS);
+    SCHEMA.forEach(({ tab, headers: wanted }, i) => {
+      const n = have[i] ?? 0;
+      if (n >= wanted.length) return;
+      data.push({ range: `${tab}!${COLS[n]}1:${COLS[wanted.length - 1]}1`, values: [wanted.slice(n)] });
+    });
     if (data.length) {
       await call("/values:batchUpdate", { body: { valueInputOption: "RAW", data } });
     }
@@ -276,11 +338,12 @@ export function createSheetsSource(spreadsheetId: string, getToken: TokenProvide
 
   const lastCol = (n: number) => COLS[n - 1]!;
 
-  async function append(tab: string, width: number, row: (string | number)[]): Promise<void> {
+  async function append(tab: string, width: number, rows: (string | number)[][]): Promise<void> {
+    if (!rows.length) return;
     await init();
     await call(
       `/values/${enc(`${tab}!A:${lastCol(width)}`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-      { idempotent: false, body: { values: [row] } },
+      { idempotent: false, body: { values: rows } },
     );
   }
 
@@ -302,46 +365,72 @@ export function createSheetsSource(spreadsheetId: string, getToken: TokenProvide
     });
   }
 
+  /** Deletes every row whose id is in `ids`, in one request. Missing ids are ignored. */
+  async function removeRowsById(tab: string, ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    await init();
+    const sheetId = sheetIds[tab];
+    if (sheetId === undefined) throw new SheetsError(404, `The "${tab}" tab is missing.`);
+    const r = await call<{ values?: unknown[][] }>(`/values/${enc(`${tab}!A2:A`)}?valueRenderOption=UNFORMATTED_VALUE`);
+    const wanted = new Set(ids);
+    const rows: number[] = [];
+    (r.values ?? []).forEach((row, i) => {
+      if (wanted.has(str(row[0]))) rows.push(i + 2);
+    });
+    if (!rows.length) return;
+    // Bottom-up, so earlier deletions don't shift the rows still to be removed.
+    rows.sort((a, b) => b - a);
+    await call(":batchUpdate", {
+      idempotent: false,
+      body: {
+        requests: rows.map((n) => ({
+          deleteDimension: { range: { sheetId, dimension: "ROWS", startIndex: n - 1, endIndex: n } },
+        })),
+      },
+    });
+  }
+
   return {
     init,
 
     async load(): Promise<LedgerData> {
       await init();
       const r = await call<ValueRanges>(
-        `/values:batchGet?ranges=${enc(`${TABS.tx}!A2:J`)}&ranges=${enc(`${TABS.budget}!A2:B`)}&ranges=${enc(`${TABS.goals}!A2:F`)}&valueRenderOption=UNFORMATTED_VALUE`,
+        `/values:batchGet?${SCHEMA.map(({ tab, headers }) => `ranges=${enc(`${tab}!A2:${COLS[headers.length - 1]}`)}`).join("&")}&valueRenderOption=UNFORMATTED_VALUE`,
       );
-      const [txRows = [], budgetRows = [], goalRows = []] = (r.valueRanges ?? []).map((v) => v.values ?? []);
+      const rows = (r.valueRanges ?? []).map((v) => v.values ?? []);
+      const [txRows = [], budgetRows = [], goalRows = [], friendRows = [], splitRows = [], settlementRows = [], loanRows = []] = rows;
 
-      const backfill: { range: string; values: string[][] }[] = [];
-      const transactions: Transaction[] = [];
-      txRows.forEach((row, i) => {
-        const t = rowToTransaction(row);
-        if (!t) return;
-        if (!t.id) {
-          t.id = newId();
-          backfill.push({ range: `${TABS.tx}!A${i + 2}`, values: [[t.id]] });
-        }
-        transactions.push(t);
-      });
-      const goals: Goal[] = [];
-      goalRows.forEach((row, i) => {
-        const g = rowToGoal(row);
-        if (!g) return;
-        if (!g.id) {
-          g.id = newId();
-          backfill.push({ range: `${TABS.goals}!A${i + 2}`, values: [[g.id]] });
-        }
-        goals.push(g);
-      });
       // Rows created before ids existed get one now, so edits can find them later.
+      const backfill: { range: string; values: string[][] }[] = [];
+      const withIds = <T extends { id: string }>(tab: string, tabRows: unknown[][], map: (row: unknown[]) => T | null): T[] => {
+        const out: T[] = [];
+        tabRows.forEach((row, i) => {
+          const item = map(row);
+          if (!item) return;
+          if (!item.id) {
+            item.id = newId();
+            backfill.push({ range: `${tab}!A${i + 2}`, values: [[item.id]] });
+          }
+          out.push(item);
+        });
+        return out;
+      };
+
+      const transactions = withIds(TABS.tx, txRows, rowToTransaction);
+      const goals = withIds(TABS.goals, goalRows, rowToGoal);
+      const friends = withIds(TABS.friends, friendRows, rowToFriend);
+      const splits = withIds(TABS.splits, splitRows, rowToSplit);
+      const settlements = withIds(TABS.settlements, settlementRows, rowToSettlement);
+      const loans = withIds(TABS.loans, loanRows, rowToLoan);
       if (backfill.length) {
         await call("/values:batchUpdate", { body: { valueInputOption: "RAW", data: backfill } }).catch(() => undefined);
       }
       const budgets = budgetRows.map(rowToBudget).filter((b): b is Budget => b !== null);
-      return { transactions, budgets, goals };
+      return { transactions, budgets, goals, friends, splits, settlements, loans };
     },
 
-    addTransaction: (t) => append(TABS.tx, TX_HEADERS.length, transactionToRow(t)),
+    addTransaction: (t) => append(TABS.tx, TX_HEADERS.length, [transactionToRow(t)]),
 
     async updateTransaction(t) {
       await init();
@@ -357,7 +446,7 @@ export function createSheetsSource(spreadsheetId: string, getToken: TokenProvide
       await init();
       const row = await findRowOrNull(TABS.budget, previousCategory ?? b.category, true);
       if (row) await overwrite(TABS.budget, BUDGET_HEADERS.length, row, budgetToRow(b));
-      else await append(TABS.budget, BUDGET_HEADERS.length, budgetToRow(b));
+      else await append(TABS.budget, BUDGET_HEADERS.length, [budgetToRow(b)]);
     },
 
     async deleteBudget(category) {
@@ -365,7 +454,7 @@ export function createSheetsSource(spreadsheetId: string, getToken: TokenProvide
       await removeRow(TABS.budget, await findRow(TABS.budget, category, true));
     },
 
-    addGoal: (g) => append(TABS.goals, GOAL_HEADERS.length, goalToRow(g)),
+    addGoal: (g) => append(TABS.goals, GOAL_HEADERS.length, [goalToRow(g)]),
 
     async updateGoal(g) {
       await init();
@@ -376,5 +465,21 @@ export function createSheetsSource(spreadsheetId: string, getToken: TokenProvide
       await init();
       await removeRow(TABS.goals, await findRow(TABS.goals, id));
     },
+
+    addFriend: (f) => append(TABS.friends, FRIEND_HEADERS.length, [friendToRow(f)]),
+    deleteFriend: (id) => removeRowsById(TABS.friends, [id]),
+
+    addSplits: (splits) => append(TABS.splits, SPLIT_HEADERS.length, splits.map(splitToRow)),
+    deleteSplits: (ids) => removeRowsById(TABS.splits, ids),
+
+    addSettlement: (st) => append(TABS.settlements, SETTLEMENT_HEADERS.length, [settlementToRow(st)]),
+    deleteSettlement: (id) => removeRowsById(TABS.settlements, [id]),
+
+    addLoan: (l) => append(TABS.loans, LOAN_HEADERS.length, [loanToRow(l)]),
+    async updateLoan(l) {
+      await init();
+      await overwrite(TABS.loans, LOAN_HEADERS.length, await findRow(TABS.loans, l.id), loanToRow(l));
+    },
+    deleteLoan: (id) => removeRowsById(TABS.loans, [id]),
   };
 }

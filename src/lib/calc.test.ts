@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { accountBalances, accountOf, applyFilters, buildMethod, budgetUsage, emptyFilters, parseMethod, summarize, totalBalance } from "./calc";
-import type { Transaction } from "./types";
+import type { Loan, Settlement, Transaction } from "./types";
 
 let n = 0;
 const tx = (p: Partial<Transaction>): Transaction => ({
@@ -76,5 +76,32 @@ describe("budgets", () => {
       "2026-11",
     );
     expect(usage[0]).toMatchObject({ spent: 250, pct: 50 });
+  });
+});
+
+describe("friend repayments and loans", () => {
+  const settlement = (p: Partial<Settlement>): Settlement => ({ id: "p", friend: "Rahul", amount: 0, account: "UPI", date: "2026-11-10", ...p });
+  const loan = (p: Partial<Loan>): Loan => ({ id: "l", friend: "Rahul", amount: 0, account: "Cash", date: "2026-11-01", note: "", ...p });
+  const base = [tx({ type: "income", amount: 1000, method: "Bank", category: "Salary" })];
+
+  it("repayments add to the account and total but are not income", () => {
+    const s = [settlement({ amount: 250, account: "UPI" })];
+    expect(totalBalance(base, s)).toBe(1250);
+    expect(accountBalances(base, s)["UPI"]).toBe(250);
+    expect(summarize(base, "2026-11").income).toBe(1000);
+  });
+
+  it("loans leave the account and total but are not spending", () => {
+    const l = [loan({ amount: 400, account: "Cash" })];
+    expect(totalBalance(base, [], l)).toBe(600);
+    expect(accountBalances(base, [], l)["Cash"]).toBe(-400);
+    expect(summarize(base, "2026-11").expense).toBe(0);
+  });
+
+  it("a loan that is paid back in installments nets to zero", () => {
+    const l = [loan({ amount: 500, account: "Bank" })];
+    const s = [settlement({ amount: 200, account: "Bank" }), settlement({ amount: 300, account: "Bank" })];
+    expect(totalBalance(base, s, l)).toBe(1000);
+    expect(accountBalances(base, s, l)["Bank"]).toBe(1000);
   });
 });

@@ -1,10 +1,16 @@
 name: Release
 
-# Builds the Windows installer. Push a tag like v1.0.0, or run it by hand.
+# Builds the Windows installer. Either push a tag like v1.0.0, or click
+# "Run workflow" in the Actions tab and type the version.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, for example v1.0.0"
+        required: true
+        default: "v1.0.0"
 
 permissions:
   contents: write
@@ -23,13 +29,21 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - name: Check the Google credentials are set
+        shell: bash
+        env:
+          GOOGLE_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          [ -n "$GOOGLE_ID" ] || { echo "::error::Repository secret GOOGLE_CLIENT_ID is missing or empty."; exit 1; }
+          [ -n "$GOOGLE_SECRET" ] || { echo "::error::Repository secret GOOGLE_CLIENT_SECRET is missing or empty."; exit 1; }
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Ledger ${{ github.ref_name }}"
+          tagName: ${{ inputs.version || github.ref_name }}
+          releaseName: "Ledger ${{ inputs.version || github.ref_name }}"
           releaseBody: "Windows installer for Ledger."
           releaseDraft: true

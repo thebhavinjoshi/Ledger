@@ -1,7 +1,7 @@
 {
   "name": "ledger",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Ledger: a personal finance tracker for the desktop, backed by Google Sheets.",
   "type": "module",
   "license": "MIT",
